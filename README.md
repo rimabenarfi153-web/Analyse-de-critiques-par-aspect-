@@ -474,7 +474,9 @@ Les 250 critiques supplémentaires **n'ont pas d'annotation** : on mesure seulem
 | Aspects du modèle | répartition des sentiments par aspect (50 critiques) |
 | Vue 300 critiques | distributions sur 300 critiques, taux de mention modèle vs annotation |
 
-![Dashboard — onglet Comparaison](docs/dashboard_comparaison.png)
+![Dashboard — onglet Comparaison](docs/dashboard_comparaison.png) 
+![Dashboard — onglet Cnn](docs/dashboard_cnn.png)
+
 ![Dashboard — onglet Vue 300 critiques](docs/dashboard_300.png)
 
 > 📸 Ajouter les captures dans le dossier `docs/` avec ces noms de fichiers.
