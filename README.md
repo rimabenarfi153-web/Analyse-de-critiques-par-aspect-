@@ -1,12 +1,13 @@
 # 🎬 Analyse de critiques de films par aspect
 
-**Extraction d'aspects et de sentiments avec un LLM local (Qwen2.5 1.5B via Ollama), comparée à une méthode par mots-clés et à des classifieurs entraînés.**
+**Extraction d'aspects et de sentiments avec un LLM local (Qwen2.5 1.5B via Ollama), comparée à une méthode par mots-clés et à des classifieurs entraînés (TF-IDF et réseau de neurones TextCNN).**
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Ollama](https://img.shields.io/badge/LLM-Qwen2.5%201.5B-000000)
 ![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
 ![Pydantic](https://img.shields.io/badge/Validation-Pydantic-E92063)
 ![scikit-learn](https://img.shields.io/badge/ML-scikit--learn-F7931E?logo=scikitlearn&logoColor=white)
+![PyTorch](https://img.shields.io/badge/DeepLearning-PyTorch-EE4C2C?logo=pytorch&logoColor=white)
 
 Mini-projet n°6 — IA — Licence 3 Mathématiques et Informatique — 2026-2027
 **Auteures :** Rima Ben Arfi, Tasnim Ben Romdhane · **Établissement :** Faculté des Sciences Tunis
@@ -61,7 +62,7 @@ Sentiments : `positif`, `negatif`, `neutre`.
 - Les mots-clés sont très précis mais ratent la majorité des aspects, et leur jugement de sentiment (comptage de mots) est faible : 37 % de sentiments corrects.
 - Un classifieur de sentiment **appris sur Allociné** (16 000 critiques) appliqué aux phrases trouvées par les mots-clés fait passer ce score à **63-82 %** selon les seuils.
 - Un classifieur de détection entraîné sur nos seules 50 annotations n'apprend presque rien : l'échantillon est trop petit.
-
+- Un réseau de neurones **TextCNN**, entraîné sur les mêmes 16 000 critiques, fait moins bien que TF-IDF sur les critiques entières (0,888 contre 0,922) et **à égalité** sur le sentiment des phrases d'aspect (42/51 chacun, sans zone neutre).
 ---
 
 ## 🧭 Pipeline
@@ -88,6 +89,9 @@ flowchart LR
     E --> I
     C --> I
     L --> I
+        V --> W["cnn-etape5.py<br/>modele_cnn.pt (TextCNN)"]
+    W --> X["sentiment-aspects-cnn.py<br/>resultats_sentiment_cnn.csv"]
+    C --> X
 ```
 
 ---
@@ -129,7 +133,7 @@ flowchart LR
 
 ## 🧠 Algorithmes et modèles utilisés
 
-Cinq méthodes sont comparées :
+six méthodes sont comparées :
 
 | # | Méthode | Relève de l'IA ? | Principe |
 |---|---|:---:|---|
@@ -138,6 +142,7 @@ Cinq méthodes sont comparées :
 | 3 | **Classifieur de détection** (`entrainement.py`) | oui | TF-IDF + régression logistique, supervisé sur nos 50 annotations : « l'aspect est-il mentionné ? » |
 | 4 | **Classifieur de sentiment** (`sentiment_allocine.py`) | oui | TF-IDF (mots et paires de mots) + régression logistique, supervisé sur 16 000 critiques d'Allociné : sentiment global positif / négatif |
 | 5 | **Mots-clés + classifieur de sentiment** (`sentiment_aspects.py`) | oui (en partie) | détection par mots-clés, sentiment des phrases retenues donné par le classifieur n°4 |
+| 6 | **TextCNN** (`cnn-etape5.py`) | oui | réseau de neurones convolutif sur le texte : embeddings (100 dimensions) + convolutions 1D (filtres de 2, 3 et 4 mots, 64 chacun) + max-pooling + dropout 0,5 ; 2 287 778 paramètres ; supervisé sur 16 000 critiques Allociné, sentiment global positif / négatif |
 
 **Tâche :** analyse de sentiment par aspect (*aspect-based sentiment analysis*), un problème de traitement automatique de la langue (NLP).
 
@@ -173,6 +178,7 @@ Cinq méthodes sont comparées :
 | `joblib` | sauvegarde et rechargement du classifieur de sentiment (`modele_sentiment.joblib`) |
 | `matplotlib` | graphiques |
 | `streamlit` | tableau de bord interactif |
+| `torch` (PyTorch) | construction et entraînement du TextCNN (embeddings, convolutions 1D) |
 
 Environnement : Python 3.14, Windows 10, 8 Go de RAM, **sans GPU**.
 
@@ -188,6 +194,7 @@ Environnement : Python 3.14, Windows 10, 8 Go de RAM, **sans GPU**.
 4. **Aucun nettoyage du texte** : la critique brute est envoyée au LLM. Les classifieurs utilisent TF-IDF, qui met le texte en minuscules.
 5. **Annotation manuelle** : cellule vide = aspect non mentionné ; `positif`, `negatif` ou `neutre` sinon.
 6. **Mots-clés** : découpage de la critique en phrases (`.`, `!`, `?`, `;`, saut de ligne), puis recherche des mots-clés de chaque aspect.
+7. **TextCNN** : tokenisation en mots et ponctuation (`!`, `?`), **sans suppression des stop words** pour garder les négations (« pas », « ne ») ; vocabulaire de **22 296 mots** (mots vus au moins 3 fois), construit sur l'entraînement seul pour éviter la fuite de données ; critiques coupées ou complétées à **120 mots** (30 % dépassent cette longueur).
 
 ### Méthode d'entraînement
 
@@ -203,6 +210,11 @@ Environnement : Python 3.14, Windows 10, 8 Go de RAM, **sans GPU**.
    - modèle : `TfidfVectorizer` (mots et paires de mots, `min_df = 3`, `sublinear_tf`) + `LogisticRegression` ;
    - résultat sur le test interne : **accuracy 0,922** (précision, rappel et F1 d'environ 0,92 pour chaque classe) ;
    - **pas de fuite de données** : les 50 critiques annotées viennent de la partition `test`, jamais vue à l'entraînement.
+4. **TextCNN** (`cnn-etape5.py`) :
+   - mêmes données et même découpage que le classifieur de sentiment : 16 000 critiques pour l'entraînement, 4 000 pour le test (`seed = 42`) ;
+   - **6 époques**, lots de 64, optimiseur Adam (taux d'apprentissage 0,001), perte d'entropie croisée ;
+   - résultat sur le test interne : **accuracy 0,888** (précision et rappel d'environ 0,89 pour chaque classe) ;
+   - **surapprentissage modéré** : accuracy 0,965 sur l'entraînement contre 0,888 sur le test.
 
 ### Protocole de test
 
@@ -214,7 +226,7 @@ Environnement : Python 3.14, Windows 10, 8 Go de RAM, **sans GPU**.
 6. Une méthode triviale « **toujours oui** » (annoncer chaque aspect dans chaque critique) sert de plancher pour lire les F1.
 7. Sur les 250 critiques non annotées, aucune précision ni aucun rappel n'est calculé : seulement des **distributions**.
 8. Les erreurs sont classées automatiquement (`erreurs.py`), puis **10 sont relues à la main**.
-
+9. **TextCNN contre TF-IDF** : mêmes phrases, mêmes 51 cas (aspects trouvés à la fois par l'annotation et par les mots-clés), mêmes seuils (0.5/0.5, 0.4/0.6, 0.3/0.7). Seul le jugement de sentiment change.
 ---
 
 ## 📏 Métriques d'évaluation
@@ -238,7 +250,7 @@ Environnement : Python 3.14, Windows 10, 8 Go de RAM, **sans GPU**.
 ```bash
 python -m venv venv
 venv\Scripts\activate            # Windows  (Linux/macOS : source venv/bin/activate)
-pip install datasets ollama pydantic scikit-learn joblib pandas matplotlib streamlit openpyxl
+pip install datasets ollama pydantic scikit-learn joblib pandas matplotlib streamlit openpyxl torch
 ollama pull qwen2.5:1.5b
 ```
 
@@ -257,7 +269,10 @@ python verifier-300.py         # 9. contrôle des 300 sorties
 python entrainement.py         # 10. classifieur de détection → resultats_entrainement.csv
 python sentiment_allocine.py   # 11. classifieur de sentiment sur Allociné → modele_sentiment.joblib
 python sentiment_aspects.py    # 12. mots-clés + sentiment appris → resultats_sentiment_aspects.csv
-streamlit run dashboard.py     # 13. dashboard → http://localhost:8501
+python cnn-etape5.py             # 13. entraîne le TextCNN → modele_cnn.pt
+python cnn-etape6.py             # 14. évalue le TextCNN contre TF-IDF (4 000 critiques)
+python sentiment-aspects-cnn.py  # 15. mots-clés + TextCNN / TF-IDF → resultats_sentiment_cnn.csv
+streamlit run dashboard.py     # 16. dashboard → http://localhost:8501
 ```
 
 > Sur un PC de 8 Go de RAM sans GPU : 15 à 50 s par critique (environ 25 s en moyenne), soit environ 2 h pour 300 critiques. L'entraînement des classifieurs prend quelques secondes à une minute ; le téléchargement d'Allociné dépend de la connexion.
@@ -347,7 +362,42 @@ La détection reste celle des mots-clés ; le sentiment des phrases retenues est
 - Plus la zone `neutre` est large, plus le score baisse : le classifieur est binaire et ne reconnaît pas un vrai avis mitigé.
 - La comparaison avec le LLM est **indicative** : les dénominateurs diffèrent.
 - `musique` et `duree` n'ont qu'un exemple chacun : aucune conclusion à en tirer.
+### 4. TextCNN (deep learning) contre TF-IDF
 
+Réseau de neurones convolutif sur le texte, entraîné sur les mêmes 16 000 critiques Allociné
+que le classifieur TF-IDF et testé sur les mêmes 4 000.
+
+**Sentiment global (4 000 critiques de test)**
+
+| Modèle | Type | Accuracy | Erreurs |
+|---|---|:---:|:---:|
+| TF-IDF + régression logistique | ML classique | **0,922** | 313 |
+| TextCNN | deep learning | 0,888 | 447 |
+
+**Sentiment correct sur les phrases d'aspect (51 cas)**
+
+| Aspect | TF-IDF 0.5/0.5 | TextCNN 0.5/0.5 | TF-IDF 0.4/0.6 | TextCNN 0.4/0.6 | TF-IDF 0.3/0.7 | TextCNN 0.3/0.7 |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| scenario | 17 / 19 | 17 / 19 | 14 / 19 | 17 / 19 | 12 / 19 | 15 / 19 |
+| acteurs | 13 / 18 | 13 / 18 | 12 / 18 | 13 / 18 | 10 / 18 | 11 / 18 |
+| realisation | 10 / 12 | 10 / 12 | 9 / 12 | 10 / 12 | 8 / 12 | 10 / 12 |
+| musique | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 |
+| duree | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 |
+| **Total** | **42 / 51 (82 %)** | **42 / 51 (82 %)** | 37 / 51 (73 %) | 42 / 51 (82 %) | 32 / 51 (63 %) | 38 / 51 (75 %) |
+
+Référence : mots-clés avec comptage de mots = 19 / 51 (37 %).
+
+**Lecture**
+
+- Sur les critiques entières, TF-IDF est meilleur (0,922 contre 0,888). Le TextCNN surapprend
+  (accuracy 0,965 sur l'entraînement, 0,888 sur le test).
+- Sur les phrases d'aspect, les deux modèles sont **à égalité** sans zone neutre (42/51).
+- L'avance du TextCNN aux seuils 0.4/0.6 et 0.3/0.7 vient de ses probabilités très tranchées :
+  2 % des moyennes tombent entre 0,4 et 0,6, contre 17 % pour TF-IDF (sur 52 aspects trouvés
+  par les mots-clés). Elle ne prouve pas qu'il juge mieux.
+- Les deux modèles se trompent sur la litote « Ce n'est pas mal du tout » (probabilité positive
+  de 0,04 pour le TextCNN et 0,07 pour TF-IDF).
+- Avec 51 cas, les écarts ne sont pas significatifs.
 ---
 
 ## 📈 Passage à l'échelle (300 critiques)
@@ -445,7 +495,8 @@ Les 250 critiques supplémentaires **n'ont pas d'annotation** : on mesure seulem
 | Sentiment des mots-clés très faible (37 %) | Classifieur de sentiment entraîné sur 16 000 critiques d'Allociné : 63 à 82 % |
 | Choix des seuils du classifieur de sentiment | Seuil de départ fixé à l'avance, trois réglages rapportés |
 | Pas de titre de film | Analyse par aspect |
-
+| TextCNN moins bon que TF-IDF et début de surapprentissage (0,965 train / 0,888 test) | Résultat présenté tel quel ; piste : entraîner sur les 160 000 critiques de `train` |
+| Probabilités du TextCNN très tranchées : zone neutre presque vide (2 %) | Comparaison mise en avant sans neutre (seuils 0.5/0.5) |
 ---
 
 ## ⚠️ Limites et perspectives
@@ -460,6 +511,7 @@ Les 250 critiques supplémentaires **n'ont pas d'annotation** : on mesure seulem
 - Classifieur de détection : 50 exemples ne suffisent pas ; aucun gain pour `musique` et `duree`, pas mieux que « toujours oui » sur `acteurs` et `realisation`.
 - Classifieur de sentiment : appris sur des critiques **entières** avec une étiquette globale, puis appliqué à des **phrases courtes** ; il ne connaît pas `neutre` ; les résultats dépendent des seuils.
 - Méthode par mots-clés volontairement simple.
+- TextCNN : appris de zéro sur 16 000 critiques, il ne dépasse pas TF-IDF ; ses probabilités très tranchées le rendent peu adapté à la classe `neutre` ; les 160 000 critiques de la partition `train` n'ont pas été utilisées.
 
 **Fait**
 
@@ -471,6 +523,7 @@ Les 250 critiques supplémentaires **n'ont pas d'annotation** : on mesure seulem
 - [x] Exécution sur 300 critiques avec reprise
 - [x] Classifieur de détection entraîné (validation croisée)
 - [x] Classifieur de sentiment entraîné sur Allociné (16 000 critiques)
+- [x] TextCNN (deep learning) entraîné et comparé à TF-IDF
 
 **À faire**
 
@@ -527,6 +580,11 @@ project 6 ia/
 ├── docs/                             # captures d'écran
 ├── requirements.txt
 └── README.md
+├── cnn-etape5.py                     # entraîne le TextCNN → modele_cnn.pt
+├── cnn-etape6.py                     # évalue le TextCNN contre TF-IDF
+├── sentiment-aspects-cnn.py          # mots-clés + TextCNN / TF-IDF → resultats_sentiment_cnn.csv
+├── modele_cnn.pt                     # TextCNN sauvegardé
+├── resultats_sentiment_cnn.csv       # sentiment correct : TF-IDF et TextCNN
 ```
 
 ---
